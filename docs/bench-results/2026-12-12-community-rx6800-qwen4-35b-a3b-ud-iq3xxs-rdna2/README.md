@@ -1,0 +1,77 @@
+# Community benchmark: AMD Radeon RX 6800 16 GB (gfx1030), Qwen4-35B-A3B (stock UD-IQ3_XXS) on the unixyo qwen4-rdna2 patch stack
+
+Measured on 2026-12-12 with `tools/strata_bench.py` (suite 1, 3 runs per test, medians with ranges), plus a 32 K prompt (`--long`). Speeds are the engine's own timings; first-token times are measured by the client over HTTP. Speed only: no correctness check was run. This is the stock-quant half of a pair: the sibling report [heretic-iq3xxs-rdna2](../2026-12-12-community-rx6800-qwen4-35b-a3b-heretic-iq3xxs-rdna2/README.md) ran the third-party Heretic v3 IQ3_XXS quant on the same machine, the same engine, and the same configuration.
+
+## Hardware and software
+
+- GPU and VRAM: AMD Radeon RX 6800 16 GiB (Navi 21, gfx1030, wave32, no matrix cores), single card (`HIP_VISIBLE_DEVICES=0`)
+- CPU: AMD Ryzen 5 5600G with Radeon Graphics (6 cores, 12 threads)
+- RAM: 48.0 GiB cgroup limit (the engine runs in an LXC; the host is 64 GiB DDR4-3200 dual-channel)
+- Storage: KINGSTON SNV3S1000G NVMe (Gen4), model + expert files on a 147 GiB thin volume
+- OS: Linux 7.0.14-33-pve; ROCm/HIP 7.2.4 in `/opt/rocm-7.2.4`
+- Strata: engine `0.1.73`, the unixyo qwen4-rdna2 patch stack applied on top (a superset of the seven `patches/qwen4/0001..0007` recipe patches — see the environment block below)
+- Background workloads: nothing else used the GPU during the run
+
+## Model and configuration
+
+- Model and quantization: Qwen4-35B-A3B **UD-IQ3_XXS** — the stock Unsloth trunk (the same quant class as the 2026-12-04 Radeon VII report), prepared as the engine's native layout: trunk view via `tools/qwen4_split_gguf.py`, `--compat-bf16` pack via `tools/iq_pack.py`, uniform expert profile (`tools/make_profile.py --no-base --n-expert 256 --n-layer 40`). BF16 engram sidecar, MTP drafter `mtp-rt-xxs` (shared with the sibling run).
+- Context: 65,536 tokens; parallel slots: 1
+- Engine arguments: `--kv int8`, `--kv-resident 20480`, `--resident-experts`, `--expert-cache auto`, `--vram-reserve-mib 512`, `--prefill auto`, `--spec 4` with the MTP drafter, `--adapt-every 2 --adapt-decay 0.97 --adapt-swaps 48`
+- Engine environment (identical to the sibling heretic-iq3xxs run — the unixyo RDNA2 kernel switches, a superset of the 12-kernel recipe set): `STRATA_HIP_ADAPT_KERNEL_COPY=1`, `STRATA_GR_RDNA=1`, `STRATA_HC_Q8=1`, `STRATA_GR_RDNA_Q8_MODE=3`, `STRATA_MMVQ_RDNA2_IL=1`, `STRATA_MMVQ_IL_WIDE=1`, `STRATA_RDNA2_HEAD=1`, `STRATA_ROUTE_WIN=1`, `STRATA_LFUSE=1`, `STRATA_MMVF_ROWS=1`, `STRATA_SMALL_UNR=2`, `STRATA_IDX_FP16=1`, `STRATA_ADAPT_NOWAIT=1`, `STRATA_ADAPT_FETCH=2`, plus the opt-in W8A8 prompt GEMMs `STRATA_DENSE_I8=1` (+ `ROT`, `QV2`, `ROT64`, `F32O`, `UPMIX`, `XREUSE`), `STRATA_ADAPT_SEED=1`, `STRATA_ADAPT_ACROSS=1`, `STRATA_ADAPT_SATBOOST=1`, `STRATA_ROW_PF=8192`, `STRATA_SIDE_MIXER=2`, `STRATA_PLE_COMPACT=1`, `STRATA_PLE_COPY_STREAM=1`, `STRATA_ROPE_TABLE_LAZY=1`, `GPU_PINNED_MIN_XFER_SIZE=1000000`. Thinking off, temperature 0.
+
+## Method
+
+Run by `python tools/strata_bench.py --url http://127.0.0.1:8082 --runs 3 --long` against the HTTP API of an already-running Strata server (model loading not timed); the server was started with this exact pack, so the run is self-contained. One warm-up chat and a 1K prompt are discarded first. Every fresh prompt starts with a unique tag, so the conversation cache cannot help the fresh-prompt tests.
+
+- short chat: the three questions of `tools/ab_engine.py`, up to 100 new tokens, 3 runs
+- 4K / 16K / 32K prompts: generated word lists sized by a calibration request, 24 new tokens, 3 fresh prompts each
+- agent session: system prompt and four tools, then 5 turns that each add about 1500 words of a project file and continue from the model's own earlier answers, 64 new tokens per turn, 3 sessions; the cache numbers come from the answer's usage (`cached_tokens`) and timings
+
+## Results
+
+| Configuration | Actual prompt tokens | Reused tokens | Generated tokens | Runs | Prompt tok/s median (range) | Decode tok/s median (range) | TTFT s median (range) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| short chat | 57 (54-62) | 0 | 100 (100-100) | 9 | not measured | 89.2 (83.6-126.0) | 0.37 (0.33-0.39) |
+| 4K prompt, fresh | 4020 (4020-4020) | 0 (0-0) | 24 cap | 3 | 1386.9 (1329.4-1392.1) | not measured | 2.92 (2.91-3.04) |
+| 16K prompt, fresh | 16058 (16058-16058) | 0 (0-0) | 24 cap | 3 | 1660.5 (1656.2-1661.4) | not measured | 9.70 (9.69-9.72) |
+| 32K prompt, fresh | 32049 (32049-32049) | 0 (0-0) | 24 cap | 3 | 1644.9 (1641.3-1649.9) | not measured | 19.52 (19.46-19.56) |
+| agent session, follow-up turns | 9014 (9014-9043) at the last turn | see below | up to 64 | 3 | see results.json | 169.3 (85.0-173.8) | 1.95 (1.69-1.99) |
+
+Ranges are the lowest and highest of the runs; `Runs` counts requests that returned a token.
+
+### Agent session (conversation cache)
+
+Cache hit over the follow-up turns: 70.7 % (70.7-70.9); earlier-turn tokens read again per session: 5 (the 8,199 new tokens of the files are read once). First turn (nothing cached) first token: 1.54 s.
+
+| Turn (run 1) | Prompt tokens | Reused | Read | Prompt tok/s | First token (s) | Decode tok/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 546 | 0 | 546 | 361.0 | 1.530 | 111.0 |
+| 1 | 2198 | 558 | 1640 | 979.0 | 1.693 | 85.0 |
+| 2 | 3902 | 2261 | 1641 | 867.1 | 1.911 | 173.8 |
+| 3 | 5606 | 3965 | 1641 | 850.0 | 1.949 | 171.6 |
+| 4 | 7310 | 5669 | 1641 | 841.4 | 1.969 | 171.7 |
+| 5 | 9014 | 7373 | 1641 | 833.8 | 1.990 | 171.3 |
+
+Per-request data: `results.json`.
+
+## Against the sibling Heretic IQ3_XXS run
+
+Same machine, engine, environment, drafter and context; only the quant differs (stock UD-IQ3_XXS trunk vs the Heretic v3 GSQ-RCO IQ3_XXS):
+
+| Metric | this run (stock UD-IQ3_XXS) | heretic-iq3xxs-rdna2 |
+| --- | ---: | ---: |
+| 4K prefill | 1386.9 tok/s | 1386.1 tok/s |
+| 16K prefill | 1660.5 tok/s | 1658.3 tok/s |
+| 32K prefill | 1644.9 tok/s | 1647.1 tok/s |
+| chat decode | 89.2 tok/s | 87.7 tok/s |
+| agent decode | 169.3 tok/s | 149.7 tok/s |
+
+The prefills are identical within run-to-run noise on both sides; the decode rows differ by the run-to-run spread (the agent median sits inside both ranges). Nothing here distinguishes the two IQ3_XXS quants on speed — the choice between them is a quality decision, not a throughput one.
+
+## What this run does not cover
+
+- No correctness / recall test — speed suite only.
+- No concurrency test.
+- Not a reproduction of the [2026-12-06 UD-IQ4_XS report](../2026-12-06-community-rx6800-qwen4-35b-a3b-qwen4rdna2/README.md): the quant differs (IQ3_XXS vs UD-IQ4_XS), the CPU and storage differ (5600G/NVMe vs 5700X/SATA), and the W8A8 prompt GEMMs are on here.
+- The engine is not a git checkout (copied tree), so the exact base commit is not recorded here; the patch stack is identified by the environment switches above.
+- Total suite time: 156 s.

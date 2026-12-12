@@ -82,6 +82,30 @@ and their limits. Report what you actually measured and label estimates separate
   58.8 -> 66.4 tok/s (+12.9 %) at the same 39 % acceptance. Zero request failures and no GPU
   pauses (the previous report's 16K/agent stall did not recur). Q6_K-specific kernels and DFlash2
   not applicable to this pack; no quality benchmark.
+- [2026-12-12: AMD Radeon RX 6800 16 GB (gfx1030), Ryzen 5 5600G, 48 GiB cgroup / 64 GiB host](bench-results/2026-12-12-community-rx6800-qwen4-35b-a3b-ud-iq4xs-rdna2/README.md):
+  the same UD-IQ4_XS revision (`93903a4`) and card as the 2026-12-06 report, on 5600G / Gen4
+  NVMe / DDR4-3200 with the unixyo RDNA2 stack extended by the W8A8 prompt GEMMs: 4K/16K/32K
+  prefill 1347.7 / 1637.9 / 1620.8 tok/s (vs 983.6 / 1027.4 on 12-06), chat decode 85.8 tok/s
+  with the MTP drafter (`--spec 4`), agent decode 159.2 tok/s, cache hit 70.8 %; 65,536-token
+  context. Speed only; no quality benchmark.
+- [2026-12-12: AMD Radeon RX 6800 16 GB (gfx1030), Ryzen 5 5600G, 48 GiB cgroup / 64 GiB host — UD-IQ4_XS no-MTP ablation](bench-results/2026-12-12-community-rx6800-qwen4-35b-a3b-ud-iq4xs-nomtp-rdna2/README.md):
+  identical model, pack and machine as the report above with the MTP drafter removed (the only
+  changed setting): prefill within noise (1353.7 / 1647.1 / 1628.8 tok/s), chat decode 70.3
+  tok/s (the drafter buys +22 % there) but agent decode 187.6 tok/s (the drafter costs −15 %
+  on the cache-heavy agent loop). The closest non-speculative apples-to-apples against the
+  2026-12-06 suite row. Speed only; no quality benchmark.
+- [2026-12-12: AMD Radeon RX 6800 16 GB (gfx1030), Ryzen 5 5600G, 48 GiB cgroup / 64 GiB host](bench-results/2026-12-12-community-rx6800-qwen4-35b-a3b-ud-iq3xxs-rdna2/README.md):
+  stock UD-IQ3_XXS (the quant class of the 2026-12-04 Radeon VII report) on the same
+  machine, engine and configuration as the sibling Heretic run: 4K/16K/32K prefill
+  1386.9 / 1660.5 / 1644.9 tok/s, chat decode 89.2 tok/s, agent decode 169.3 tok/s with the
+  MTP drafter. Pairs with the Heretic IQ3_XXS run to show the two IQ3_XXS quants are
+  indistinguishable on speed. Speed only; no quality benchmark.
+- [2026-12-12: AMD Radeon RX 6800 16 GB (gfx1030), Ryzen 5 5600G, 48 GiB cgroup / 64 GiB host](bench-results/2026-12-12-community-rx6800-qwen4-35b-a3b-heretic-iq3xxs-rdna2/README.md):
+  third-party Uncensored Heretic v3 (GSQ RCO) IQ3_XXS on the unixyo RDNA2 stack with the W8A8
+  prompt GEMMs: 4K/16K/32K prefill 1386.1 / 1658.3 / 1647.1 tok/s (vs 983.6 / 1027.4 on the
+  2026-12-06 report), chat decode 87.7 tok/s, agent decode 149.7 tok/s, cache hit 70.9 %;
+  `--spec 4` with the MTP drafter, 65,536-token context. New data point on the same card, not
+  a reproduction of the 2026-12-06 UD-IQ4_XS report. Speed only; no quality benchmark.
 - [2026-12-05: AMD Radeon RX 6800 16 GB (gfx1030), Ryzen 7 5700X, 47 GiB RAM](bench-results/2026-12-05-community-rx6800-qwen4-35b-a3b/README.md):
   a local port of PR #7774 (qwen4exp/q4_lite) built for gfx1030, Unsloth UD-IQ4_XS, 131,072-token context, `--kv int8`:
   chat decode 53.8 tok/s, prompts 996/1,042 tok/s at 4K/16K, agent cache hit 69.6 %; MTP sidecar +9 % decode
